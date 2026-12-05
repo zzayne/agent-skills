@@ -1,0 +1,4 @@
+interface:
+  display_name: "UI Acceptance"
+  short_description: "Verify UI behavior from user-visible outcomes"
+  default_prompt: "Use $ui-acceptance to fix this UI issue and verify the user-visible result."
