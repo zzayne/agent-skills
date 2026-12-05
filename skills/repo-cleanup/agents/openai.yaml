@@ -1,0 +1,4 @@
+interface:
+  display_name: "Repo Cleanup"
+  short_description: "Audit local Git workspaces and safely archive selected projects"
+  default_prompt: "Use $repo-cleanup to review my local repositories and show me the options before deleting anything."
