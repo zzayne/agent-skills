@@ -1,11 +1,13 @@
 ---
 name: repo-cleanup
-description: "Review, archive, and clean up local Git repositories. Use when organizing a development directory, identifying stale checkouts or duplicate clones, assessing project value and dependencies, reclaiming disk space, or removing repositories from an approved list."
+description: "Review, archive, and clean up local Git repositories and completed linked worktrees. Use when finding merged worktrees, organizing a development directory, comparing duplicate clones, assessing project dependencies, reclaiming disk space, or removing approved checkouts."
 ---
 
 # Local repository cleanup
 
 Help the user decide which projects to keep, where to clear generated files, and which repositories to archive or remove. Start with a read-only review of the directories they specify. For an analysis-only request, deliver the recommendations. If the user asks to confirm first, present the choices and wait.
+
+For requests such as "clean up completed worktrees", use the [linked worktree review](references/worktrees.md). It uses the same workspace inventory and compares the exact checked-out commit with the default branch or a merged pull request. Return to the repository-wide workflow below when the user also wants to review whole clones.
 
 ## 1. Inventory the workspace
 

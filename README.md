@@ -6,7 +6,7 @@ Each skill in this collection can be installed on its own. Its directory contain
 
 | Skill | What it does |
 | --- | --- |
-| [repo-cleanup](skills/repo-cleanup/SKILL.md) | Reviews local Git repositories and worktrees for unpushed commits, stashes, and working tree changes. Recommends what to keep or remove and verifies that archived repositories can be restored before removal. |
+| [repo-cleanup](skills/repo-cleanup/SKILL.md) | Reviews local repositories and linked worktrees. Checks whether a worktree's current commit has landed, recommends what to keep or remove, and verifies repository backups before removal. |
 
 ## Use with Codex
 

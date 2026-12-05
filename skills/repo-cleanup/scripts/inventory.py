@@ -104,6 +104,31 @@ def describe(p, base, sizes, bare):
     return row
 
 
+def scan(root, sizes=False, all_dirs=False):
+    rows, errors = [], []
+    device = root.stat().st_dev
+    def record(e):
+        errors.append(str(e))
+    for path, dirs, files in os.walk(root, followlinks=False, onerror=record):
+        p = Path(path)
+        bare = ".git" not in dirs + files and {"HEAD", "config"} <= set(files) and {"objects", "refs"} <= set(dirs)
+        if bare or ".git" in dirs or ".git" in files:
+            rows.append(describe(p, root, sizes, bare))
+        keep = []
+        for name in dirs:
+            child = p / name
+            if bare or name == ".git" or (not all_dirs and name in SKIP):
+                continue
+            try:
+                if not child.is_symlink() and child.stat().st_dev == device:
+                    keep.append(name)
+            except OSError as e:
+                record(e)
+        dirs[:] = sorted(keep)
+    return {"root": str(root), "skipped_names": [] if all_dirs else sorted(SKIP),
+            "walk_errors": errors, "repositories": rows}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
@@ -113,28 +138,7 @@ def main():
     root = args.root.expanduser().resolve(strict=True)
     if not root.is_dir():
         parser.error("root must be a directory")
-    rows, errors = [], []
-    device = root.stat().st_dev
-    def record(e):
-        errors.append(str(e))
-    for path, dirs, files in os.walk(root, followlinks=False, onerror=record):
-        p = Path(path)
-        bare = ".git" not in dirs + files and {"HEAD", "config"} <= set(files) and {"objects", "refs"} <= set(dirs)
-        if bare or ".git" in dirs or ".git" in files:
-            rows.append(describe(p, root, args.sizes, bare))
-        keep = []
-        for name in dirs:
-            child = p / name
-            if bare or name == ".git" or (not args.all_dirs and name in SKIP):
-                continue
-            try:
-                if not child.is_symlink() and child.stat().st_dev == device:
-                    keep.append(name)
-            except OSError as e:
-                record(e)
-        dirs[:] = sorted(keep)
-    print(json.dumps({"root": str(root), "skipped_names": [] if args.all_dirs else sorted(SKIP),
-                      "walk_errors": errors, "repositories": rows}, indent=2, ensure_ascii=True))
+    print(json.dumps(scan(root, args.sizes, args.all_dirs), indent=2, ensure_ascii=True))
 
 
 if __name__ == "__main__":
