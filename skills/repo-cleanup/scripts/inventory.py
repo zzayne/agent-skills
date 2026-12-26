@@ -13,9 +13,36 @@ SKIP = {".build", ".cache", ".gradle", ".next", ".venv", "DerivedData", "Pods",
         "__pycache__", "node_modules", "target", "vendor", "venv"}
 
 
+def physical_path(value):
+    """Require the caller to select a physical path, including its parents."""
+    path = Path(value).expanduser().absolute()
+    if not value.strip() or ".." in path.parts:
+        raise ValueError("use a nonempty physical path without '..'")
+    for part in reversed([path, *path.parents]):
+        if part.is_symlink():
+            raise ValueError(f"select the physical path explicitly; symlink: {part}")
+    return path
+
+
+def workspace(value):
+    try:
+        root = physical_path(value)
+        if not root.is_dir():
+            raise ValueError("root must be a directory")
+        return root.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def git(path, *args, allow=(0,)):
     env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1",
                GIT_TERMINAL_PROMPT="0")
+    # An enclosing Git hook may export paths for an entirely different checkout.
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+        env.pop(key, None)
+    if args[0] != "ls-remote":
+        env["GIT_ALLOW_PROTOCOL"] = ""
     result = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
                              "-C", str(path), *args], env=env, capture_output=True, timeout=60)
     if result.returncode not in allow:
@@ -53,6 +80,8 @@ def describe(p, base, sizes, bare):
         if bare:
             if value("rev-parse", "--is-bare-repository") != "true":
                 raise ValueError("unverified bare repository marker")
+        elif (p / ".git").is_symlink():
+            raise ValueError("symlinked Git marker; inspect separately")
         elif Path(value("rev-parse", "--show-toplevel")).resolve() != p:
             raise ValueError("Git marker resolves to a different worktree")
         gd = Path(value("rev-parse", "--absolute-git-dir")).resolve()
@@ -130,15 +159,12 @@ def scan(root, sizes=False, all_dirs=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("root", type=workspace)
     parser.add_argument("--sizes", action="store_true", help="measure each tree including nested directories")
     parser.add_argument("--all-dirs", action="store_true", help="also discover inside typical generated directories")
     args = parser.parse_args()
-    root = args.root.expanduser().resolve(strict=True)
-    if not root.is_dir():
-        parser.error("root must be a directory")
-    print(json.dumps(scan(root, args.sizes, args.all_dirs), indent=2, ensure_ascii=True))
+    print(json.dumps(scan(args.root, args.sizes, args.all_dirs), indent=2, ensure_ascii=True))
 
 
 if __name__ == "__main__":

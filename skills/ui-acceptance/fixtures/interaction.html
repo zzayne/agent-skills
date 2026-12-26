@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Recording review · UI acceptance fixture</title>
+<style>
+  body { max-width: 34rem; margin: 3rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui; color: #163238 }
+  h1 { font-size: 1.6rem }
+  button, input { padding: .6rem; font: inherit; border: 1px solid #527177; border-radius: .4rem }
+  button { cursor: pointer; background: #edf7f7 }
+  label, input { display: block; margin: .6rem 0 }
+  dialog { color: inherit; border: 1px solid #527177; border-radius: .5rem }
+  #saveArea { position: relative; display: inline-block }
+  #blocker { position: absolute; inset: 0 }
+  output { font-weight: 600 }
+</style>
+<main>
+  <h1>Review a recording</h1>
+  <p>Simulated player · Total <output id="duration">00:00</output></p>
+  <button id="play">Play</button>
+  <label>Title <input id="titleInput" value="Draft" autocomplete="off"></label>
+  <button id="review">Review</button>
+  <span id="saveArea">
+    <button id="save">Save</button>
+    <span id="blocker" hidden></span>
+  </span>
+  <p>Saved title · <output id="saved">Draft</output></p>
+  <dialog id="dialog" aria-label="Review">
+    <p>Check your title before saving.</p>
+    <button id="close">Close</button>
+  </dialog>
+</main>
+<script>
+  const get = id => document.getElementById(id);
+  const broken = location.hash === "#broken";
+  if (!broken) get("duration").textContent = "00:42";
+  get("play").onclick = () => {
+    get("duration").textContent = "00:42";
+    get("play").textContent = "Playing";
+  };
+  get("review").onclick = () => get("dialog").showModal();
+  get("close").onclick = () => {
+    get("dialog").close();
+    get("blocker").hidden = !broken;
+  };
+  get("save").onclick = () => get("saved").textContent = get("titleInput").value;
+</script>
+</html>

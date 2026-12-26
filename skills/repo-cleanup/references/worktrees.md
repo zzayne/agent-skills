@@ -6,7 +6,7 @@ From the skill directory, run the offline inventory for the user's workspace. Th
 python3 -B scripts/worktrees.py "$workspace"
 ~~~
 
-For current merge evidence, use one of these read-only network checks.
+For current merge evidence, use one of these read-only network checks only when the user authorizes it. Otherwise report cached evidence and keep the worktrees.
 
 ~~~sh
 python3 -B scripts/worktrees.py "$workspace" --verify-remote
@@ -21,7 +21,7 @@ Read the reason for every entry. The main or bare checkout, paths outside the sc
 
 Show a numbered list with the exact path, branch, HEAD, base branch and SHA, merge evidence, and known blockers. Group external registrations separately. Obtain confirmation for the exact candidates. Immediately before removal, rerun the live check and compare the approved path, repository, branch, HEAD, and evidence. Resolve any changed or missing evidence first.
 
-For an approved candidate, use the confirmed primary checkout and exact linked worktree path:
+**Approval required.** A `candidate` is a recommendation. If the selection is missing or the path, HEAD, branch, merge evidence or local state has changed since confirmation, stop and get a new decision. For an approved candidate that still passes all checks, use the confirmed primary checkout and exact linked worktree path.
 
 ~~~sh
 git -C "$primary" worktree remove -- "$approved_worktree"

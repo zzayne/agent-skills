@@ -13,9 +13,20 @@ For example, if a recording shows zero duration until playback starts, open a fr
 
 ## Reproduce and exercise the interaction
 
+Use the browser, device or test runner already available and permitted for this task. Check whether it can open the target, perform the required gesture and show the result. If a capability is missing, mark the affected criterion **Unverified**, explain what is unavailable, and give the exact steps and expected outcome for a manual check. Continue independent checks. Do not install tools, sign in, use real customer data or perform live writes without authorization.
+
 1. Start at the same entry point and in the same relevant state as the user. Use a local fixture where practical. Record what you observe before the first gesture. For timing-sensitive behavior such as media metadata loading, keep the page in the foreground.
 2. Click, tap, or navigate by keyboard as the user would. Follow the interaction through to its visible result. For example, if a dialog blocks a Save button after it closes, click Save normally and check that the edited value appears in the list. A forced click or a direct event-handler call can bypass the obstruction.
 3. Gather evidence for the specific claim. For clipping, overlap, or native controls, inspect the rendered screen or screenshot at the affected size. For navigation, check the destination. For persistence, reopen the item or reload the page. DOM properties, network responses, and logs can explain an observation. Distinguish fixture results, live service checks, viewport emulation, and physical device checks in the report.
+
+## Practice on a local fixture
+
+Open [the recording review fixture](fixtures/interaction.html) directly in a browser. Use a fresh page for each row. For the failing control, open the file with `#broken` appended to its URL and reload. Then open a fresh copy without the fragment. The player simulates metadata and the edit stays in memory. These checks cover the fixture only.
+
+| Scenario and starting state | Input | Observable pass condition | Failing control |
+| --- | --- | --- | --- |
+| A 42-second recording has just opened | Read Total before pressing Play, then press Play | Total already shows `00:42` before the first gesture | `00:00` changes to `00:42` only after Play |
+| Saved title is `Draft` | Replace the title with `Revised`, click Review, click Close, then click Save with the pointer | The dialog closes and Saved title reads `Revised` | An invisible layer intercepts Save and Saved title stays `Draft` |
 
 ## Verify the fix and report the result
 

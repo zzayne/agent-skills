@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from inventory import git, scan
+from inventory import git, scan, workspace
 
 
 def output(repo, *args):
@@ -122,7 +122,7 @@ def local_blocker(path, head, branch):
 def classify(row, entry, path, root, peers, first, repo, base, live, prs):
     if first:
         return "primary_or_bare"
-    if not path.is_relative_to(root):
+    if ".." in path.parts or not path.is_relative_to(root):
         return "outside_root"
     if "locked" in entry or "prunable" in entry:
         return "locked" if "locked" in entry else "prunable"
@@ -160,7 +160,7 @@ def review(root, live=False, prs=False):
     for path, repo_row in scanned_paths.items():
         if "inspection_error" in repo_row:
             result["inspection_errors"].append({"path": str(path), "error": repo_row["inspection_error"]})
-        if "common_group" in repo_row:
+        elif "common_group" in repo_row:
             groups.setdefault(repo_row["common_group"], path)
     for group, repo in groups.items():
         try:
@@ -192,15 +192,12 @@ def review(root, live=False, prs=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("root", type=workspace)
     parser.add_argument("--verify-remote", action="store_true", help="read origin's advertised default branch")
     parser.add_argument("--github-prs", action="store_true", help="also verify exact merged PRs; implies --verify-remote")
     args = parser.parse_args()
-    root = args.root.expanduser().resolve(strict=True)
-    if not root.is_dir():
-        parser.error("root must be a directory")
-    print(json.dumps(review(root, args.verify_remote or args.github_prs, args.github_prs), indent=2))
+    print(json.dumps(review(args.root, args.verify_remote or args.github_prs, args.github_prs), indent=2))
 
 
 if __name__ == "__main__":

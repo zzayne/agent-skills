@@ -1,43 +1,24 @@
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "skills/repo-cleanup/scripts"
+from support import OfflineCase, SCRIPTS, git, snapshot
+
 sys.path.insert(0, str(SCRIPTS))
 import worktrees
 
 
-def git(path, *args):
-    return subprocess.run(["git", "-C", str(path), *map(str, args)], check=True,
-                          capture_output=True, text=True).stdout.strip()
-
-
-class WorktreeTests(unittest.TestCase):
+class WorktreeTests(OfflineCase):
     def setUp(self):
-        temp = TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        home = Path(temp.name).resolve()
-        env = patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
-                         GIT_AUTHOR_NAME="Fixture", GIT_COMMITTER_NAME="Fixture",
-                         GIT_AUTHOR_EMAIL="test@example.invalid", GIT_COMMITTER_EMAIL="test@example.invalid")
-        env.start()
-        self.addCleanup(env.stop)
-        self.root = home / "workspace"
-        self.main = self.root / "primary"
-        self.main.mkdir(parents=True)
-        self.remote = home / "origin.git"
-        git(home, "init", "--bare", "-b", "main", self.remote)
-        git(self.main, "init", "-b", "main")
-        (self.main / ".gitignore").write_text("cache/\n")
-        git(self.main, "add", ".gitignore")
-        git(self.main, "commit", "-m", "base")
+        super().setUp()
+        self.init_repo()
+        self.remote = self.temp / "local origin.git"
+        git(self.temp, "clone", "--bare", "--no-local", self.main, self.remote)
         git(self.main, "remote", "add", "origin", self.remote)
-        git(self.main, "push", "-u", "origin", "main")
+        git(self.main, "update-ref", "refs/remotes/origin/main", "HEAD")
         git(self.main, "remote", "set-head", "origin", "main")
         self.wt = self.root / "feature copy"
         git(self.main, "worktree", "add", "-b", "feature", self.wt)
@@ -85,7 +66,7 @@ class WorktreeTests(unittest.TestCase):
         self.assertEqual(self.rows()[self.wt]["reason"], "operation_in_progress")
         (gd / "sequencer").rmdir()
         git(self.wt, "commit", "--allow-empty", "-m", "abandoned")
-        git(self.wt, "reset", "--hard", "HEAD~1")
+        git(self.wt, "reset", "--soft", "HEAD~1")
         self.assertEqual(self.rows()[self.wt]["reason"], "reflog_only_commits")
 
     def test_squash_merge_requires_exact_head_base_and_landed_merge_commit(self):
@@ -96,7 +77,7 @@ class WorktreeTests(unittest.TestCase):
         git(self.main, "merge", "--squash", "feature")
         git(self.main, "commit", "-m", "squash")
         tip = git(self.main, "rev-parse", "HEAD")
-        git(self.main, "push", "origin", "main")
+        git(self.remote, "fetch", self.main, "main:main")
         self.assertEqual(self.rows()[self.wt]["reason"], "merge_unverified")
         pr = {"headRefOid": head, "baseRefName": "main", "mergeCommit": {"oid": tip},
               "url": "https://github.com/example/fixture/pull/7"}
@@ -112,17 +93,57 @@ class WorktreeTests(unittest.TestCase):
             git(self.wt, "commit", "--allow-empty", "-m", "post-PR work on same branch")
             self.assertEqual(self.rows(prs=True)[self.wt]["decision"], "keep")
 
-    def test_cli_does_not_update_local_refs(self):
-        before = git(self.main, "for-each-ref")
-        result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "worktrees.py"),
-                                 str(self.root), "--verify-remote"], capture_output=True, check=True)
-        self.assertEqual(json.loads(result.stdout)["base_source"], "live")
-        self.assertEqual(before, git(self.main, "for-each-ref"))
-        self.assertTrue(self.wt.is_dir())
+    def test_cli_never_acts_on_a_candidate(self):
+        before = snapshot(self.root)
+        for live in (False, True):
+            flags = ["--verify-remote"] if live else []
+            result = self.cli("worktrees", self.root, *flags, live=live)
+            report = json.loads(result.stdout)
+            self.assertFalse(report["inspection_errors"])
+            self.assertEqual(report["base_source"], "live" if live else "cached")
+            rows = report["groups"][0]["worktrees"]
+            self.assertEqual([r["decision"] for r in rows], ["keep", "candidate" if live else "keep"])
+            self.assertEqual(snapshot(self.root), before)
+        for flag in ("--remove", "--apply", "--force", "--verify", "--github"):
+            self.cli("worktrees", self.root, flag, ok=False)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_dirty_index_unmerged_commit_and_stale_approval(self):
+        approved = self.rows()[self.wt]
+        self.assertEqual(approved["decision"], "candidate")
+        (self.wt / ".gitignore").write_text("cache/\ndraft\n")
+        for staged in (False, True):
+            if staged:
+                git(self.wt, "add", ".gitignore")
+            self.assertEqual(self.rows()[self.wt]["reason"], "changed_untracked_or_ignored_files")
+        git(self.wt, "commit", "-m", "work after review")
+        before = snapshot(self.root)
+        report = json.loads(self.cli("worktrees", self.root, "--verify-remote", live=True).stdout)
+        row = report["groups"][0]["worktrees"][1]
+        self.assertNotEqual(row["head"], approved["head"])
+        self.assertEqual((row["decision"], row["reason"]), ("keep", "merge_unverified"))
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_detached_and_skipped_registrations(self):
+        detached = self.root / "detached"
+        hidden = self.root / "vendor" / "not scanned"
+        git(self.main, "worktree", "add", "--detach", detached)
+        git(self.main, "worktree", "add", "-b", "hidden", hidden)
+        rows = self.rows()
+        self.assertEqual(rows[detached]["reason"], "detached_or_unborn")
+        self.assertEqual(rows[hidden]["reason"], "not_scanned")
+        self.assertTrue(all(rows[p]["decision"] == "keep" for p in (detached, hidden)))
+
+    def test_manual_nonforced_git_step_preserves_branch(self):
+        # Simulate the separate human step only on the exact disposable checkout.
+        approved = self.rows()[self.wt]
+        self.assertEqual(approved["decision"], "candidate")
+        self.assertEqual(self.wt.resolve(strict=True), self.temp / "workspace with spaces/feature copy")
+        self.assertEqual(self.rows()[self.wt], approved)
         git(self.main, "worktree", "remove", "--", self.wt)
         self.assertFalse(self.wt.exists())
         self.assertNotIn(str(self.wt), git(self.main, "worktree", "list", "--porcelain"))
-        self.assertEqual(git(self.main, "rev-parse", "feature"), git(self.main, "rev-parse", "main"))
+        self.assertEqual(git(self.main, "rev-parse", "feature"), approved["head"])
 
     def test_ssh_alias_resolves_to_the_intended_host(self):
         git(self.main, "remote", "set-url", "origin", "git@personal-host:example/fixture.git")
