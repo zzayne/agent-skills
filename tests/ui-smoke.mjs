@@ -21,7 +21,7 @@ const page = join(home, 'recording review.html')
 copyFileSync(new URL('../skills/ui-acceptance/fixtures/interaction.html', import.meta.url), page)
 const browser = spawn(executable, [
   '--headless', '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check',
-  '--disable-crashpad-for-testing', '--window-size=1000,800',
+  '--window-size=1000,800',
   '--user-data-dir=' + join(home, 'profile'), '--password-store=basic', '--use-mock-keychain',
   '--disable-background-networking', '--disable-component-update', '--disable-sync',
   '--disable-extensions', '--disable-default-apps', '--host-resolver-rules=MAP * ~NOTFOUND',

@@ -44,6 +44,11 @@ class OfflineCase(unittest.TestCase):
             "PATH": os.environ["PATH"], "LC_ALL": "C",
             "TMPDIR": str(self.temp), "TEMP": str(self.temp), "TMP": str(self.temp),
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+            # Git may otherwise start asynchronous maintenance after a fixture commit.
+            # Keep byte-for-byte snapshots deterministic without ignoring any Git files.
+            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false",
+            "GIT_CONFIG_KEY_1": "gc.auto", "GIT_CONFIG_VALUE_1": "0",
             "GIT_ATTR_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
             "GIT_ALLOW_PROTOCOL": "file", "GIT_NO_LAZY_FETCH": "1",
             "GIT_AUTHOR_NAME": "Fixture", "GIT_COMMITTER_NAME": "Fixture",
