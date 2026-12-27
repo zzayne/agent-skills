@@ -8,9 +8,10 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import zlib
 from pathlib import Path, PurePosixPath
 
-from inventory import git
+from inventory import git, physical_path, workspace
 
 
 def demand(condition, message):
@@ -32,10 +33,10 @@ def layout(root, excluded):
     demand(not (gd / "objects/info/alternates").exists(), "alternate object store; use a tailored backup")
     for rel in excluded:
         # Restrict generic exclusions to exact, ignored, untracked directories.
-        p = root / rel
-        demand(rel and p.is_relative_to(root) and p != root and p.resolve() == p
-               and p.is_dir() and ".git" not in p.parts and not Path(rel).is_absolute()
-               and str(Path(rel)) == rel and ".." not in Path(rel).parts, "invalid exclusion")
+        path = Path(rel)
+        demand(path.parts and not path.is_absolute() and str(path) == rel
+               and ".." not in path.parts and ".git" not in path.parts, "invalid exclusion")
+        demand(physical_path(str(root / path)).is_dir(), "invalid exclusion")
         demand(not git(root, "--literal-pathspecs", "ls-files", "-z", "--", rel), "exclusion contains tracked files")
         # check-ignore accepts pathnames and rejects Git's "literal" magic.
         git(root, "check-ignore", "-q", "--", "./" + rel)
@@ -44,10 +45,12 @@ def layout(root, excluded):
 def entries(root, excluded):
     """Snapshot membership and file identity; symlinks are never followed."""
     result = {}
+    missing = set(excluded)
     device = root.stat().st_dev
     def visit(p):
         rel = str(p.relative_to(root))
         if rel in excluded:
+            missing.remove(rel)
             return
         st = p.lstat()
         mode = st.st_mode
@@ -65,6 +68,7 @@ def entries(root, excluded):
             for child in p.iterdir():
                 visit(child)
     visit(root)
+    demand(not missing, "missing, overlapping or incorrectly cased exclusion")
     return result
 
 
@@ -82,7 +86,11 @@ def pack(root, snapshot, destination):
             names.write(os.fsencode("./" + name if name != "." else ".") + b"\0")
         names.seek(0)
         cmd = ["tar", "-cf", "-", "-C", str(root), "--no-recursion", "--null", "-T", "-"]
-        with subprocess.Popen(cmd, stdin=names, stdout=subprocess.PIPE) as tar:
+        # Disable synthetic AppleDouble members and inherited GNU tar options
+        # (which can even request removal of the input files).
+        env = dict(os.environ, COPYFILE_DISABLE="1")
+        env.pop("TAR_OPTIONS", None)
+        with subprocess.Popen(cmd, stdin=names, stdout=subprocess.PIPE, env=env) as tar:
             with tar.stdout, gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=3, filename="") as out:
                 for chunk in iter(lambda: tar.stdout.read(1024 * 1024), b""):
                     out.write(chunk)
@@ -103,14 +111,13 @@ def verify(root, excluded, snapshot, archive):
             rel = PurePosixPath(item.name)
             demand(not rel.is_absolute() and ".." not in rel.parts, "unexpected archive path")
             name = str(rel)
-            if name not in snapshot and rel.name.startswith("._") and os.uname().sysname == "Darwin":
-                continue  # bsdtar can add AppleDouble metadata entries.
             demand(name in snapshot and name not in seen, "unexpected or repeated member: " + name)
             path = root / name
             st = path.lstat()
             if item.islnk():
                 target = PurePosixPath(item.linkname)
-                valid = str(target) in seen and os.path.samefile(path, root / str(target))
+                valid = (stat.S_ISREG(st.st_mode) and str(target) in seen
+                         and os.path.samestat(st, (root / str(target)).lstat()))
             elif item.issym():
                 valid = stat.S_ISLNK(st.st_mode) and item.linkname == os.readlink(path)
             elif item.isdir():
@@ -129,23 +136,21 @@ def verify(root, excluded, snapshot, archive):
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("repo", type=Path)
-    p.add_argument("archive", type=Path, help="exact archive path outside the source, in an existing private directory")
+    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    p.add_argument("repo", type=workspace)
+    p.add_argument("archive", help="exact archive path outside the source, in an existing private directory")
     p.add_argument("--exclude-dir", action="append", default=[], metavar="REL")
     p.add_argument("--verify", action="store_true", help="compare an existing archive against the source")
     args = p.parse_args()
-    src = args.repo.expanduser()
-    demand(not src.is_symlink(), "select the physical checkout explicitly")
-    root = src.resolve(strict=True)
-    dst = args.archive.expanduser()
-    demand(not dst.is_symlink(), "archive path cannot be a symlink")
-    dst = dst.resolve()
-    demand(not dst.is_relative_to(root), "archive must be outside source")
+    root = args.repo
+    dst = physical_path(args.archive)
+    demand(dst.parent.is_dir() and not args.archive.endswith(os.sep), "invalid archive destination")
+    demand(not any(root.samefile(parent) for parent in dst.parents), "archive must be outside source")
     excluded = set(args.exclude_dir)
     layout(root, excluded)
     snapshot = entries(root, excluded)
     if args.verify:
+        demand(dst.is_file(), "expected a regular archive file")
         verify(root, excluded, snapshot, dst)
     else:
         demand(not dst.exists(), "archive already exists")
@@ -163,5 +168,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, EOFError, tarfile.TarError, subprocess.SubprocessError) as exc:
+    except (OSError, RuntimeError, ValueError, EOFError, zlib.error, tarfile.TarError, subprocess.SubprocessError) as exc:
         raise SystemExit(str(exc))

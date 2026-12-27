@@ -21,6 +21,8 @@ git submodule status --recursive
 
 ## Archive a standalone clone
 
+**Approval required.** Confirm the source, destination and any exclusions before creating the archive. The script never removes the source. Removal requires explicit approval for that action, a tested restore and a final successful verification. On any mismatch keep the source.
+
 Run the commands from the skill directory. Set `repo` to the approved repository's absolute path. Choose a private `backup_dir` outside every directory marked for removal. Set `backup_name` to a unique name, for example one that includes the parent directory, repository name, and date. Allow space for both the archive and a test restore. The system tar must support `--no-recursion --null -T`.
 
 ~~~sh
@@ -31,7 +33,7 @@ python3 -B scripts/archive.py "$repo" "$archive"
 python3 -B scripts/archive.py "$repo" "$archive" --verify
 ~~~
 
-By default the archive contains the entire `.git` directory (including the index, refs, reflogs, and stashes) and all working tree files, including hidden, untracked, and ignored files. The script checks directory membership, regular file contents using SHA-256, file types, mode bits, and symbolic link targets. Creation fails if the source changes during verification, the archive is corrupt, or the destination already exists. A symbolic link preserves the link itself. Account separately for targets outside the repository. Archives are created with private permissions and may contain secrets. Share the skill package independently.
+By default the archive contains the entire `.git` directory (including the index, refs, reflogs, and stashes) and all working tree files, including hidden, untracked, and ignored files. The script checks directory membership, regular file contents using SHA-256, file types, mode bits, and symbolic link targets. Creation fails if the source changes during verification, the archive is corrupt, or the destination already exists. A symbolic link preserves the link itself. Account separately for targets outside the repository. Archives are created with private permissions and may contain secrets. The script disables automatic AppleDouble metadata generation on macOS. Share the skill package independently.
 
 With user approval, pass the same `--exclude-dir <exact-relative-directory>` arguments to both commands. Each excluded directory must be ignored by Git and contain no tracked files. Check that its contents can be regenerated and contain no unique local data. Record the path and the rebuild procedure. Excluding `build` omits the root-level directory and preserves other directories with that name.
 
@@ -41,7 +43,7 @@ Extract the trusted archive you just created to a new empty directory outside al
 
 ~~~sh
 restored=$(mktemp -d "$backup_dir/restore.XXXXXXXX")
-tar -xzf "$archive" -C "$restored"
+tar -xzpf "$archive" -C "$restored"
 git -C "$restored" fsck --full
 git -C "$restored" rev-parse --verify HEAD
 git -C "$restored" for-each-ref --format='%(refname) %(objectname)'

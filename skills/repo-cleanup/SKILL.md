@@ -7,11 +7,15 @@ description: "Review, archive, and clean up local Git repositories and completed
 
 Help the user decide which projects to keep, where to clear generated files, and which repositories to archive or remove. Start with a read-only review of the directories they specify. For an analysis-only request, deliver the recommendations. If the user asks to confirm first, present the choices and wait.
 
+**Approval required.** Stop after the review unless the user has explicitly approved the exact paths and actions. A candidate, a successful backup, or a previous review alone grants no permission to remove anything. Keep network checks opt-in. If approval, scope or recovery is unclear, keep the source and ask about that item.
+
 For requests such as "clean up completed worktrees", use the [linked worktree review](references/worktrees.md). It uses the same workspace inventory and compares the exact checked-out commit with the default branch or a merged pull request. Return to the repository-wide workflow below when the user also wants to review whole clones.
 
 ## 1. Inventory the workspace
 
 Run the following command from the installed skill directory. Set `workspace` to the directory under review. For multiple roots, scan each one and compare the results. The script requires Python 3.9+ and a Git version that supports `worktree list --porcelain -z`.
+
+Use physical paths for the workspace, checkout and backup. The scripts reject empty paths, `..` components and symlinks in these arguments, including their parents. If an alias is rejected, verify its physical destination with the user before changing scope. Worktrees can share Git metadata outside the root. Limit scans to trusted local repositories since Git may run configured helpers or filters.
 
 ~~~sh
 python3 -B scripts/inventory.py "$workspace" --sizes
